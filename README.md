@@ -26,8 +26,11 @@ brctl login --token brt_...   # or export BASERAIL_TOKEN=brt_...
 brctl token                   # what this token may do and reach
 ```
 
-Homebrew: coming once `Baserail/homebrew-tap` exists (`brew install
-baserail/tap/brctl`).
+Homebrew (macOS/Linux):
+
+```bash
+brew install baserail/tap/brctl
+```
 
 ## What it can do
 

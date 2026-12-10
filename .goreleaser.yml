@@ -54,7 +54,24 @@ release:
   prerelease: auto
   name_template: "brctl {{ .Version }}"
 
-# Homebrew later: add a HOMEBREW_TAP_GITHUB_TOKEN secret and restore a
-# `brews:` block pointing at Baserail/homebrew-tap (Formula/brctl.rb) so
-# `brew install baserail/tap/brctl` works. Until then, install.sh below
-# (and manual downloads) are the supported routes.
+# Homebrew: brew install baserail/tap/brctl. Writes Formula/brctl.rb into
+# Baserail/homebrew-tap; skipped until HOMEBREW_TAP_GITHUB_TOKEN is set
+# (a token that can write to that repo). The formula for v0.1.0 was
+# committed there manually.
+brews:
+  - name: brctl
+    ids: [brctl]
+    repository:
+      owner: Baserail
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    directory: Formula
+    homepage: https://baserail.dev/docs/cli
+    description: "Baserail from your terminal: managed PostgreSQL and object storage"
+    commit_msg_template: "brctl {{ .Tag }}"
+    skip_upload: '{{ if index .Env "HOMEBREW_TAP_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
+    install: |
+      bin.install "brctl"
+      generate_completions_from_executable(bin/"brctl", "completion")
+    test: |
+      assert_match version.to_s, shell_output("#{bin}/brctl version")
