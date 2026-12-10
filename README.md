@@ -32,6 +32,16 @@ Homebrew (macOS/Linux):
 brew install baserail/tap/brctl
 ```
 
+npm (Node ≥18; postinstall downloads the checksum-verified release
+binary for your platform):
+
+```bash
+npm install -g baserail-cli
+```
+
+(The npm package is named `baserail-cli`; the binary it installs is
+`brctl`.)
+
 ## What it can do
 
 - **Databases** — list/create/show, connection strings (`db url`), psql,
@@ -104,7 +114,12 @@ Settings: `BASERAIL_TOKEN` and `BASERAIL_API` override the saved login
 
 Push a `v…` tag: `.github/workflows/release.yml` tests, then GoReleaser
 (`.goreleaser.yml`) builds darwin/linux/windows × amd64/arm64 archives
-with `checksums.txt`, and the workflow attests their provenance.
+with `checksums.txt`, updates the Homebrew formula in
+`Baserail/homebrew-tap` (when `HOMEBREW_TAP_GITHUB_TOKEN` is set), and
+the workflow attests their provenance. A follow-on job publishes the
+npm package (`baserail-cli`, version taken from the tag) when
+`NPM_TOKEN` is set; its postinstall fetches the GitHub release binary
+above and verifies its checksum.
 Verify a download with:
 
 ```bash
