@@ -1,0 +1,60 @@
+# brctl releases: built by .github/workflows/release.yml when a v* tag is pushed.
+# Try it locally without publishing: goreleaser release --snapshot --clean
+version: 2
+
+project_name: brctl
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: brctl
+    main: ./cmd/brctl
+    binary: brctl
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    # main.version is "dev" in source; main.defaultAPI stays https://app.baserail.dev
+    # unless a build for another domain overrides it here.
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: brctl
+    ids: [brctl]
+    name_template: "brctl_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: ["none*"] # the binary alone
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  use: github
+
+# This repository is public, so the release workflow's own GITHUB_TOKEN can
+# publish here and anyone can download the binaries (the source also lives
+# in the private Baserail/api repo under cmd/brctl; this repo is canonical
+# for releases).
+release:
+  github:
+    owner: Baserail
+    name: cli
+  draft: false
+  prerelease: auto
+  name_template: "brctl {{ .Version }}"
+
+# Homebrew later: add a HOMEBREW_TAP_GITHUB_TOKEN secret and restore a
+# `brews:` block pointing at Baserail/homebrew-tap (Formula/brctl.rb) so
+# `brew install baserail/tap/brctl` works. Until then, install.sh below
+# (and manual downloads) are the supported routes.
