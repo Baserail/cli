@@ -7,7 +7,7 @@ const binary = path.join(__dirname, process.platform === "win32" ? "brctl.exe" :
 if (!fs.existsSync(binary)) {
   console.error(
     "brctl: the binary was not downloaded during install.\n" +
-      "Reinstall with: npm install -g baserail-cli\n" +
+      "Reinstall with: npm install -g @baserail/cli\n" +
       "or download it manually: https://github.com/Baserail/cli/releases"
   );
   process.exit(1);

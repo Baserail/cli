@@ -1,6 +1,6 @@
 {
-  "name": "baserail-cli",
-  "version": "0.1.1",
+  "name": "@baserail/cli",
+  "version": "0.1.2",
   "description": "brctl — Baserail from your terminal: managed PostgreSQL and object storage",
   "license": "MIT",
   "homepage": "https://baserail.dev/docs/cli",

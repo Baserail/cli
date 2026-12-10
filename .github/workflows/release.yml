@@ -45,7 +45,7 @@ jobs:
           subject-checksums: dist/checksums.txt
 
   npm:
-    # Publish baserail-cli to npm (postinstall downloads the release binary
+    # Publish @baserail/cli to npm (postinstall downloads the release binary
     # above and checksum-verifies it). Skipped with a warning until the
     # NPM_TOKEN secret is set in this repo.
     needs: release
