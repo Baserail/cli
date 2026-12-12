@@ -260,7 +260,10 @@ func (a *app) createBucket(args []string) error {
 	if err != nil {
 		return err
 	}
-	body := map[string]string{"name": args[0]}
+	body := map[string]any{"name": args[0]}
+	if err := a.placement(body); err != nil {
+		return err
+	}
 	if *region != "" {
 		body["region"] = *region
 	}

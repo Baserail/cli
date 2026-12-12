@@ -1,7 +1,8 @@
 # brctl
 
-`brctl` is Baserail's command-line tool: managed PostgreSQL and object
-storage from your terminal, scripts and CI. Full documentation:
+`brctl` is Baserail's command-line tool: projects, environments and
+deployments, managed PostgreSQL and object storage, from your terminal,
+scripts and CI. Full documentation:
 <https://baserail.dev/docs/cli> (`brctl --help` / `brctl <command> --help`
 works offline too).
 
@@ -42,8 +43,42 @@ npm install -g @baserail/cli
 (The npm package is named `@baserail/cli`; the binary it installs is
 `brctl`.)
 
+## Quick start
+
+```bash
+brctl project list                     # the team's projects
+brctl project use shop                 # later commands work in shop
+brctl env create staging --database branch --bucket
+brctl env use staging                  # switch: new things go in Staging
+brctl deploy create api --image ghcr.io/acme/api:1.4 --port 8080
+brctl deploy build web --repo https://github.com/acme/web --wait
+brctl deploy create jobs --image ghcr.io/acme/jobs:1 --internal   # no public address
+brctl deploy link api --database orders  # DATABASE_URL that stays current
+brctl deploy domain-add web www.acme.ng  # prints the DNS records to make
+brctl logs --since 1h --problems         # every log in the team, newest first
+brctl env promote staging production --dry-run
+```
+
+`--project NAME` and `--environment NAME` pick another project or
+environment for one command, without changing what `use` saved.
+
 ## What it can do
 
+- **Projects** — list/create/use/show, monthly spend caps, and
+  project-wide variables (`project vars`)
+- **Environments** — create (with a fresh or branched database and a
+  bucket), switch with `env use`, clone, diff, promote variables from one
+  to another, rename, retry a failed database or bucket, and pull request
+  preview environments from any CI (`env preview-up` / `preview-down`)
+- **Deployments** — from an image (`deploy create`) or built from a
+  GitHub repository (`deploy build`); update, restart, rollback, recent
+  logs, builds and build logs; their own variables; links to databases
+  and buckets; custom domains (`deploy domain-add` prints the CNAME and
+  TXT records); `--internal` for a deployment only its project can reach,
+  at its private name
+- **Logs and traces** — `brctl logs` reads databases, deployments and
+  builds in one list; `brctl traces` and `brctl trace ID` show what your
+  apps send by OTLP; `brctl domains` lists every custom domain in the team
 - **Databases** — list/create/show, connection strings (`db url`), psql,
   allow-list, users, extensions, replicas, disk, standby/failover,
   upgrade, sleep/wake/auto-sleep, expiry, delete/restore-deleted
@@ -73,9 +108,15 @@ npm install -g @baserail/cli
   `activity`, `pulse`, `prices`, team members/invites/roles
 - **Billing & uptime** — `billing` (balance, daily spend, country,
   auto-top-up, spending alerts), `topup` (create/show/pay/check/cancel
-  by bank transfer), `uptime` monitors (create/show/update/delete/share)
+  by bank transfer), `uptime` monitors (create/show/update/delete/share;
+  `--accept responding` counts any answer below 500 as up, for an
+  address that needs a sign-in), and `currencies` (top-up limits; no
+  sign-in needed)
 - **Sandboxes** — instant no-account databases (`brctl sandbox`, with
   list/url/delete/keep)
+
+Dispatch, the team's own model keys and connecting GitHub need a person
+signed in to the console, so they're not in `brctl`.
 
 Every command takes `--team SLUG` and `--json`; destructive ones ask
 first (`--yes` skips). Exit codes distinguish usage (2), auth (3),
@@ -99,6 +140,18 @@ exposed in the OpenAPI (`x-baserail-tool`) appear as tools, filtered by
 your token's scopes (secrets, billing payments and approvals are never
 MCP tools; changes wait for a person's approval in the console, and
 schema changes are always tried on a copy first via `proposeChange`).
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `the team has 2 projects; say which with --project NAME` | Pick one for good with `brctl project use NAME`, or add `--project NAME` to the command. |
+| `brctl db create` says a project is needed (brctl 0.1.x) | Update brctl: databases and buckets now live in a project, and 0.2.0 sends it. |
+| A deployment has no public address | It's internal-only. Other deployments in the project reach it at the private name `brctl deploy show NAME` prints. `brctl deploy update NAME --public` gives it an address again. |
+| A custom domain stays `pending` | Check the CNAME and TXT records `brctl deploy domains NAME` lists, at your DNS provider. Then `brctl deploy domain-check NAME DOMAIN`. DNS changes can take up to an hour to show. |
+| An uptime monitor shows down with status 401 or 403 | The address needs a sign-in, but the server is answering. `brctl uptime update NAME --accept responding` counts any answer below 500 as up. |
+| `brctl deploy build` fails on a private repository | Connect GitHub in the console, on the team's page (GitHub), for the account that owns the repository. Then run the build again. |
+| `brctl logs` says some sources didn't answer | The logs for that region are catching up. Try again in a minute, or narrow it with `--source NAME`. |
 
 ## Build from source
 

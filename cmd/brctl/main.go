@@ -45,6 +45,8 @@ type config struct {
 	Token string    `json:"token"`
 	Team  string    `json:"team,omitempty"` // default team slug
 	MCP   *mcpLogin `json:"mcp,omitempty"`  // brctl mcp login
+	// Context: the project and environment brctl project use / env use chose.
+	Context *savedContext `json:"context,omitempty"`
 }
 
 func configPath() string {
@@ -120,8 +122,11 @@ type app struct {
 	json bool
 	team string
 	yes  bool // --yes: skip confirmations
-	out  io.Writer
-	cmd  string // the command being run, e.g. "db create", for hints
+
+	projectFlag string // --project: the project for this command
+	envFlag     string // --environment: the environment for this command
+	out         io.Writer
+	cmd         string // the command being run, e.g. "db create", for hints
 
 	errOut      io.Writer // prompts and progress (default stderr)
 	in          io.Reader // answers to prompts (default stdin)
@@ -168,6 +173,19 @@ func (a *app) run(args []string) error {
 			return usageErr("--team needs a team's slug (brctl teams lists them)")
 		case strings.HasPrefix(args[i], "--team="):
 			a.team = strings.TrimPrefix(args[i], "--team=")
+		case (args[i] == "--project" || args[i] == "--environment") && i+1 < len(args):
+			if args[i] == "--project" {
+				a.projectFlag = args[i+1]
+			} else {
+				a.envFlag = args[i+1]
+			}
+			i++
+		case args[i] == "--project" || args[i] == "--environment":
+			return usageErr("%s needs a name", args[i])
+		case strings.HasPrefix(args[i], "--project="):
+			a.projectFlag = strings.TrimPrefix(args[i], "--project=")
+		case strings.HasPrefix(args[i], "--environment="):
+			a.envFlag = strings.TrimPrefix(args[i], "--environment=")
 		default:
 			rest = append(rest, args[i])
 		}
@@ -204,6 +222,22 @@ func (a *app) run(args []string) error {
 		return a.pricesCmd(rest[1:])
 	case "uptime":
 		return a.uptimeCmd(rest[1:])
+	case "project", "projects":
+		return a.projectCmd(rest[1:])
+	case "env", "envs", "environment", "environments":
+		return a.envCmd(rest[1:])
+	case "deploy", "deploys", "deployment", "deployments":
+		return a.deployCmd(rest[1:])
+	case "logs":
+		return a.logsCmd(rest[1:])
+	case "traces":
+		return a.tracesCmd(rest[1:])
+	case "trace":
+		return a.traceCmd(rest[1:])
+	case "domains":
+		return a.domainsCmd(rest[1:])
+	case "currencies":
+		return a.currenciesCmd()
 	case "billing":
 		return a.billingCmd(rest[1:])
 	case "topup":
@@ -245,11 +279,16 @@ const usage = `brctl: Baserail from your terminal
   brctl activity [--limit N] [--category all|databases|access|storage|team|billing] [--database NAME]
   brctl pulse [--range 1h|24h]            every database's latest CPU, memory, connections and storage
   brctl prices                            the team's plan prices
-  brctl uptime [list|create NAME --target URL|host:port|show|update|delete|share]   uptime monitors
+  brctl uptime [list|create NAME --target URL|host:port [--accept success|responding|exact]|show|update|delete|share]   uptime monitors
+                                        --accept responding counts any answer below 500 as up (for an address that needs a sign-in)
   brctl billing [daily [--month YYYY-MM]|country CODE|auto-topup|spending-alerts]   balance and billing settings
   brctl topup [create AMOUNT|show REF|pay REF|check REF|cancel REF]   top-ups by bank transfer
   brctl migrate [check|create NAME --plan PLAN --allow IP[,IP...]]   move a database in (--env SOURCE_DATABASE_URL)
 
+` + projectUsage + `
+` + envUsage + `
+` + deployUsage + `
+` + observeUsage + `
   brctl team members                    the team's members and pending invites
   brctl team invite EMAIL [--role member|viewer|billing|owner]   invite someone by email (owners only)
   brctl team role EMAIL ROLE            change a member's role: owner, member, viewer or billing
@@ -258,6 +297,7 @@ const usage = `brctl: Baserail from your terminal
 
   brctl db list
   brctl db create NAME --plan dev|small|medium|large|xl|2xl --allow IP[,IP...] [--ha] [--region R] [--version 15-19] [--wait]
+                                        it goes in the project in use (--project NAME), and the environment in use if you picked one
   brctl db versions                     the PostgreSQL versions a new database can be created on
   brctl db show NAME
   brctl db copy NAME NEW-NAME [--plan dev] [--sleep-after MIN] [--expires 3d] [--reuse] [--wait]
@@ -328,11 +368,14 @@ const usage = `brctl: Baserail from your terminal
   brctl completion bash|zsh|fish        print a shell completion script (see brctl completion --help)
   brctl version
 
+` + consoleOnlyHelp + `
 ` + globalHelp + `
 ` + exitCodesHelp
 
 const globalHelp = `Every command takes:
   --team SLUG   the team (default: your only team, or the one saved at login)
+  --project NAME       the project (default: the one brctl project use saved, or the team's only project)
+  --environment NAME   the environment (default: the one brctl env use saved, or Production)
   --json        machine-readable output on stdout; errors as {"error": {...}} on stderr
   --yes, -y     don't ask before something that can't be undone (needed when there's no terminal)
   --help, -h    help for the command, e.g. brctl db create --help
@@ -1131,6 +1174,9 @@ func (a *app) create(args []string) error {
 	}
 	var d database
 	body := map[string]any{"name": name, "plan": *plan, "ha": *ha, "allowList": allowList}
+	if err := a.placement(body); err != nil {
+		return err
+	}
 	if *region != "" {
 		body["region"] = *region
 	}
