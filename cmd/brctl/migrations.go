@@ -92,6 +92,9 @@ func (a *app) migrateCmd(args []string) error {
 			}
 		}
 		body := map[string]any{"name": pos[0], "plan": plan, "allowList": allowList, "sourceUri": uri}
+		if err := a.placement(body); err != nil {
+			return err
+		}
 		if bools["ha"] {
 			body["ha"] = true
 		}

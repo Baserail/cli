@@ -11,6 +11,9 @@ import (
 
 func apiAppForTest(t *testing.T, mux *http.ServeMux) (*app, *bytes.Buffer) {
 	t.Helper()
+	home := t.TempDir() // brctl project use / env use save here, not in the real config
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home+"/.config")
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	var out bytes.Buffer
@@ -240,6 +243,9 @@ func TestMigrationsBillingUptime(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&checkBody)
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "connected": true, "checks": []any{map[string]any{"name": "wal_level", "ok": true}}})
 	})
+	mux.HandleFunc("GET /api/v1/teams/acme/projects", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"projects": []map[string]any{{"id": "p1", "name": "Shop", "slug": "shop"}}})
+	})
 	mux.HandleFunc("POST /api/v1/teams/acme/migrations", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&createBody)
 		w.WriteHeader(http.StatusCreated)
@@ -267,7 +273,7 @@ func TestMigrationsBillingUptime(t *testing.T) {
 	if err := a.migrateCmd([]string{"create", "imported", "--plan", "small", "--allow", "203.0.113.9"}); err != nil {
 		t.Fatal(err)
 	}
-	if createBody["name"] != "imported" || createBody["plan"] != "small" || createBody["sourceUri"] == nil {
+	if createBody["name"] != "imported" || createBody["plan"] != "small" || createBody["sourceUri"] == nil || createBody["projectId"] != "p1" {
 		t.Fatalf("create body: %v", createBody)
 	}
 	out.Reset()

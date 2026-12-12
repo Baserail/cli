@@ -20,6 +20,7 @@ type uptimeMonitor struct {
 	IntervalSeconds     int     `json:"intervalSeconds"`
 	TimeoutSeconds      int     `json:"timeoutSeconds"`
 	ExpectedStatus      int     `json:"expectedStatus"`
+	Accept              string  `json:"accept"`
 	Keyword             string  `json:"keyword"`
 	LastCheckedAt       *string `json:"lastCheckedAt"`
 	LastError           string  `json:"lastError"`
@@ -68,9 +69,9 @@ func (a *app) uptimeCmd(args []string) error {
 		if a.json {
 			return a.printJSON(ms)
 		}
-		w := a.table("NAME", "KIND", "TARGET", "STATUS", "ENABLED", "UPTIME 30D")
+		w := a.table("NAME", "KIND", "TARGET", "COUNTS AS UP", "STATUS", "ENABLED", "UPTIME 30D")
 		for _, m := range ms {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%t\t%.1f%%\n", m.Name, m.Kind, m.Target, m.Status, m.Enabled, m.UptimeMonthPercent)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%t\t%.1f%%\n", m.Name, m.Kind, m.Target, countsAsUp(m), m.Status, m.Enabled, m.UptimeMonthPercent)
 		}
 		return w.Flush()
 	case "create", "show", "get", "update", "delete", "rm", "share":
@@ -80,7 +81,7 @@ func (a *app) uptimeCmd(args []string) error {
 	}
 
 	vals, bools, pos, err := splitFlags(args,
-		map[string]bool{"target": true, "kind": true, "interval": true, "timeout": true, "expected-status": true, "keyword": true},
+		map[string]bool{"target": true, "kind": true, "interval": true, "timeout": true, "expected-status": true, "keyword": true, "accept": true},
 		map[string]bool{"enabled": true})
 	if err != nil {
 		return err
@@ -119,6 +120,22 @@ func (a *app) uptimeCmd(args []string) error {
 		return err
 	}
 	keyword := vals["keyword"]
+	accept := vals["accept"]
+	switch accept {
+	case "", "success", "responding", "exact":
+	case "2xx", "2xx-3xx":
+		accept = "success"
+	case "below-500", "any":
+		accept = "responding"
+	default:
+		return usageErr("--accept is success (any 2xx or 3xx), responding (any answer below 500) or exact (only --expected-status), not %q", accept)
+	}
+	if accept == "exact" && expected == 0 && sub == "create" {
+		return usageErr("--accept exact needs --expected-status CODE, like 200")
+	}
+	if expected > 0 && accept != "" && accept != "exact" {
+		return usageErr("--expected-status goes with --accept exact (or no --accept)")
+	}
 	enabled := true
 	if b, ok := bools["enabled"]; ok {
 		enabled = b
@@ -174,12 +191,25 @@ func (a *app) uptimeCmd(args []string) error {
 				body["keyword"] = base.Keyword
 			}
 		}
+		// What counts as up: --accept, else the monitor's own, else the
+		// API's default (from expectedStatus). Only exact keeps a code.
+		switch {
+		case accept != "":
+			body["accept"] = accept
+		case expected > 0:
+			body["accept"] = "exact"
+		case base.Accept != "":
+			body["accept"] = base.Accept
+		}
+		if acc, ok := body["accept"].(string); ok && acc != "exact" {
+			delete(body, "expectedStatus")
+		}
 	}
 
 	switch sub {
 	case "create":
 		if name == "" {
-			return usageErr("usage: brctl uptime create NAME --target URL|host:port [--kind http|tcp]")
+			return usageErr("usage: brctl uptime create NAME --target URL|host:port [--kind http|tcp] [--accept success|responding|exact]")
 		}
 		if target == "" {
 			return usageErr("--target is required (a URL for http, host:port for tcp)")
@@ -208,7 +238,7 @@ func (a *app) uptimeCmd(args []string) error {
 		return a.getPrint(base + "/" + m.ID)
 	case "update":
 		if name == "" {
-			return usageErr("usage: brctl uptime update NAME|ID [--target URL] [--interval S] [--enabled=false]")
+			return usageErr("usage: brctl uptime update NAME|ID [--target URL] [--interval S] [--accept responding] [--enabled=false]")
 		}
 		m, err := a.findUptime(slug, name)
 		if err != nil {
@@ -266,4 +296,18 @@ func (a *app) uptimeCmd(args []string) error {
 		return a.printAny(out)
 	}
 	return usageErr("unknown uptime command %q", sub)
+}
+
+// countsAsUp says in words which answers count as up.
+func countsAsUp(m uptimeMonitor) string {
+	if m.Kind != "http" {
+		return "-"
+	}
+	switch m.Accept {
+	case "responding":
+		return "below 500"
+	case "exact":
+		return "only " + strconv.Itoa(m.ExpectedStatus)
+	}
+	return "2xx or 3xx"
 }
