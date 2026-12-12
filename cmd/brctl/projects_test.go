@@ -28,7 +28,7 @@ func projectMux(extra ...map[string]any) *http.ServeMux {
 	mux.HandleFunc("GET "+pb+"/deployments", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"deployments": []map[string]any{
 			{"id": "d1", "name": "api", "slug": "api", "environmentId": "e-prod", "type": "web", "status": "ready", "replicas": 1, "readyReplicas": 1,
-				"url": "https://api.ng-abj-1.baserail.app", "serviceHost": "api.production.shop.baserail.internal", "repoUrl": "https://github.com/acme/api"},
+				"url": "https://api.ng-abj-1.baserail.app", "serviceHost": "app.t-acme-api.svc.cluster.local", "repoUrl": "https://github.com/acme/api"},
 		}})
 	})
 	return mux
@@ -94,8 +94,8 @@ func TestDeployCreateInternalAndShow(t *testing.T) {
 	mux.HandleFunc("POST "+pb+"/deployments", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": "d2", "name": "worker-api", "slug": "worker-api", "status": "provisioning", "internalOnly": true,
-			"serviceHost": "worker-api.production.shop.baserail.internal"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "d2", "name": "worker-api", "slug": "worker-api", "type": "web", "status": "provisioning", "internalOnly": true,
+			"environmentId": "e-prod", "serviceHost": "app.t-acme-worker-api.svc.cluster.local"})
 	})
 	a, out := apiAppForTest(t, mux)
 	if err := a.deployCmd([]string{"create", "worker-api", "--image", "ghcr.io/acme/w:1", "--internal", "--port", "9000", "--var", "MODE=queue", "--var=LOG=debug"}); err != nil {
@@ -107,7 +107,7 @@ func TestDeployCreateInternalAndShow(t *testing.T) {
 	if env, _ := body["env"].([]any); len(env) != 2 {
 		t.Fatalf("--var twice: %v", body["env"])
 	}
-	if !strings.Contains(out.String(), "No public address") || !strings.Contains(out.String(), "worker-api.production.shop.baserail.internal") {
+	if !strings.Contains(out.String(), "No public address") || !strings.Contains(out.String(), "worker-api.production.shop.acme.baserail.internal") {
 		t.Fatalf("create output:\n%s", out.String())
 	}
 
@@ -115,7 +115,7 @@ func TestDeployCreateInternalAndShow(t *testing.T) {
 	if err := a.deployCmd([]string{"show", "api"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"public address: https://api.ng-abj-1.baserail.app", "private name: api.production.shop.baserail.internal"} {
+	for _, want := range []string{"public address: https://api.ng-abj-1.baserail.app", "private name: api.production.shop.acme.baserail.internal"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("show lacks %q:\n%s", want, out.String())
 		}

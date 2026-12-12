@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -120,7 +121,7 @@ func (a *app) findDeployment(p project, name string) (deployment, error) {
 	return deployment{}, notFoundErr("brctl deploy list shows the project's deployments", "no deployment called %q in %s", name, p.Name)
 }
 
-func (a *app) printDeployments(envs []environment, deps []deployment) error {
+func (a *app) printDeployments(p project, envs []environment, deps []deployment) error {
 	if a.json {
 		return a.printJSON(deps)
 	}
@@ -138,21 +139,44 @@ func (a *app) printDeployments(envs []environment, deps []deployment) error {
 		if d.EnvironmentID != nil {
 			env = envName[*d.EnvironmentID]
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d/%d\t%s\n", d.Slug, env, d.Type, d.Status, d.ReadyReplicas, d.Replicas, address(d))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d/%d\t%s\n", d.Slug, env, d.Type, d.Status, d.ReadyReplicas, d.Replicas, a.address(p, envs, d))
 	}
 	return w.Flush()
 }
 
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// privateName is a deployment's name on its project's private network,
+// <deployment>.<environment>.<project>.<team>.baserail.internal, as the
+// console shows it; "" for a worker (nothing listens) or an odd slug.
+// Inside the same network the deployment's slug alone resolves too.
+func (a *app) privateName(p project, envs []environment, d deployment) string {
+	if d.Type == "worker" {
+		return ""
+	}
+	envSlug := ""
+	for _, e := range envs {
+		if (d.EnvironmentID != nil && e.ID == *d.EnvironmentID) || (d.EnvironmentID == nil && e.Slug == "production") {
+			envSlug = e.Slug
+		}
+	}
+	parts := []string{d.Slug, envSlug, p.Slug, a.team}
+	for _, part := range parts {
+		if !dnsLabel.MatchString(part) {
+			return ""
+		}
+	}
+	return strings.Join(parts, ".") + ".baserail.internal"
+}
+
 // address is where a deployment answers: its public address, or its
 // private name when it's internal-only.
-func address(d deployment) string {
-	switch {
-	case d.InternalOnly && d.ServiceHost != "":
-		return d.ServiceHost + " (private)"
-	case d.URL != "":
+func (a *app) address(p project, envs []environment, d deployment) string {
+	if d.URL != "" && !d.InternalOnly {
 		return d.URL
-	case d.ServiceHost != "":
-		return d.ServiceHost + " (private)"
+	}
+	if n := a.privateName(p, envs, d); n != "" {
+		return n + " (private)"
 	}
 	return "-"
 }
@@ -273,7 +297,7 @@ func (a *app) deployCmd(args []string) error {
 			}
 			deps = in
 		}
-		return a.printDeployments(envs, deps)
+		return a.printDeployments(p, envs, deps)
 	case "create", "new":
 		if err := needName("create NAME --image IMAGE [--port 8080] [--internal]"); err != nil {
 			return err
@@ -294,7 +318,7 @@ func (a *app) deployCmd(args []string) error {
 		if err := a.c.do("POST", pb+"/deployments", body, &d); err != nil {
 			return err
 		}
-		return a.deployed(d, "Created")
+		return a.deployed(p, d, "Created")
 	case "build":
 		if err := needName("build NAME --repo URL [--ref BRANCH]"); err != nil {
 			return err
@@ -363,8 +387,12 @@ func (a *app) deployCmd(args []string) error {
 		} else if d.URL != "" {
 			fmt.Fprintf(a.out, "  public address: %s\n", d.URL)
 		}
-		if d.ServiceHost != "" {
-			fmt.Fprintf(a.out, "  private name: %s (other deployments in the project reach it here)\n", d.ServiceHost)
+		envs, err := a.environments(p)
+		if err != nil {
+			return err
+		}
+		if n := a.privateName(p, envs, d); n != "" {
+			fmt.Fprintf(a.out, "  private name: %s (deployments in the same environment can use just %s)\n", n, d.Slug)
 		}
 		if d.LastError != "" {
 			fmt.Fprintf(a.out, "  last error: %s\n", d.LastError)
@@ -406,7 +434,7 @@ func (a *app) deployCmd(args []string) error {
 		if err := a.c.do("PUT", pb+"/deployments/"+d.ID, body, &out); err != nil {
 			return err
 		}
-		return a.deployed(out, "Updated")
+		return a.deployed(p, out, "Updated")
 	case "restart":
 		if err := needName("restart NAME"); err != nil {
 			return err
@@ -716,14 +744,17 @@ func (a *app) deploymentDomains(pb string, d deployment) ([]domainOut, error) {
 	return out.Domains, err
 }
 
-func (a *app) deployed(d deployment, verb string) error {
+func (a *app) deployed(p project, d deployment, verb string) error {
 	if a.json {
 		return a.printJSON(d)
 	}
 	fmt.Fprintf(a.out, "%s %s (%s).", verb, d.Name, d.Status)
+	envs, _ := a.environments(p) // only for the private name
 	switch {
+	case d.InternalOnly && a.privateName(p, envs, d) != "":
+		fmt.Fprintf(a.out, " No public address; other deployments reach it at %s.", a.privateName(p, envs, d))
 	case d.InternalOnly:
-		fmt.Fprintf(a.out, " No public address; in the project it answers at %s.", d.ServiceHost)
+		fmt.Fprint(a.out, " No public address.")
 	case d.URL != "":
 		fmt.Fprintf(a.out, " It will answer at %s.", d.URL)
 	}

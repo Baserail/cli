@@ -365,7 +365,7 @@ func (a *app) projectCmd(args []string) error {
 			return err
 		}
 		fmt.Fprintln(a.out)
-		return a.printDeployments(envs, deps)
+		return a.printDeployments(p, envs, deps)
 	case "spend-cap":
 		if len(pos) < 2 {
 			return usageErr("usage: brctl project spend-cap NAME AMOUNT|off")
