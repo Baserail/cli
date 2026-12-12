@@ -28,6 +28,9 @@ const consoleOnlyHelp = `In the console only (they need a person signed in, not 
   Dispatch (questions and threads), the team's own model keys for Dispatch, and connecting GitHub.
 `
 
+// otlpCollector is where deployments send traces (docs: Observe → Traces).
+const otlpCollector = "http://otel-collector.baserail-logs.svc.cluster.local:4318"
+
 var observeWindows = []string{"5m", "15m", "1h", "6h", "24h", "3d", "7d", "14d", "30d"}
 
 func (a *app) logsCmd(args []string) error {
@@ -183,7 +186,7 @@ func (a *app) tracesCmd(args []string) error {
 		return a.printJSON(out)
 	}
 	if len(out.Traces) == 0 {
-		fmt.Fprintln(a.out, "No traces. Apps send them by OTLP to the address in the console (Observe → Traces).")
+		fmt.Fprintln(a.out, "No traces. A deployment sends them by OTLP: brctl deploy vars NAME set OTEL_EXPORTER_OTLP_ENDPOINT="+otlpCollector+" OTEL_SERVICE_NAME=NAME")
 		return nil
 	}
 	w := a.table("TRACE", "STARTED", "SERVICE", "OPERATION", "TOOK", "SPANS", "ERROR")
