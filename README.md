@@ -103,6 +103,11 @@ environment for one command, without changing what `use` saved.
   share links, usage, imports; plus webhooks, custom domains, website
   hosting, version recovery (`recovery`, `recovery-set`,
   `recovery-restore`) and bucket copy
+- **Websites from Git** — `site create NAME --repo https://github.com/you/portfolio`
+  builds a GitHub repository (a portfolio, docs or marketing site) into a
+  bucket served as a website, and rebuilds it on every push to the branch;
+  `site rebuild` and `site builds`. No server runs, so it costs only its
+  storage
 - **Migrations** — `migrate check` / `migrate create` a database copying
   from another Postgres, then `db migration` (show/cutover/retry/cancel)
 - **Team overview** — `approvals` (pending AI-client actions),

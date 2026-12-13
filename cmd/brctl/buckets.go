@@ -25,7 +25,15 @@ type bucket struct {
 		Prefix string `json:"prefix"`
 		Days   int    `json:"days"`
 	} `json:"expiry"`
-	CreatedAt string `json:"createdAt"`
+	Site      *bucketSite `json:"site,omitempty"`
+	CreatedAt string      `json:"createdAt"`
+}
+
+// bucketSite: set when the bucket is a static site built from Git (brctl site).
+type bucketSite struct {
+	RepoURL   string `json:"repoUrl"`
+	Ref       string `json:"ref"`
+	Framework string `json:"framework,omitempty"`
 }
 
 type bucketKey struct {
@@ -152,6 +160,9 @@ func (a *app) bucket(args []string) error {
 		}
 		fmt.Fprintf(a.out, "%s\n  status    %s\n  region    %s (%s)\n  endpoint  %s (path-style, sign for %s)\n  stored    %s in %d objects\n  cap       %s\n  CORS      %s\n  expiry    %s\n",
 			b.Name, b.Status, b.RegionName, b.Region, or(b.Endpoint, "-"), b.SigningRegion, humanBytes(b.SizeBytes), b.Objects, capText, count(len(b.CORS), "rule"), count(len(b.Expiry), "rule"))
+		if b.Site != nil {
+			fmt.Fprintf(a.out, "  site      built from %s (%s); brctl site builds %s\n", b.Site.RepoURL, branchText(b.Site.Ref), b.Name)
+		}
 		return nil
 	case "keys":
 		var out struct {
