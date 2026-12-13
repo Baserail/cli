@@ -282,7 +282,7 @@ const usage = `brctl: Baserail from your terminal
   brctl uptime [list|create NAME --target URL|host:port [--accept success|responding|exact]|show|update|delete|share]   uptime monitors
                                         --accept responding counts any answer below 500 as up (for an address that needs a sign-in)
   brctl billing [daily [--month YYYY-MM]|country CODE|auto-topup|spending-alerts]   balance and billing settings
-  brctl topup [create AMOUNT|show REF|pay REF|check REF|cancel REF]   top-ups by bank transfer
+  brctl topup [create AMOUNT|show REF|pay REF|check REF|cancel REF]   top-ups, paid online (pay opens the checkout)
   brctl migrate [check|create NAME --plan PLAN --allow IP[,IP...]]   move a database in (--env SOURCE_DATABASE_URL)
 
 ` + projectUsage + `
