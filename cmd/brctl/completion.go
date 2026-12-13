@@ -100,6 +100,7 @@ func (a *app) completion(args []string) error {
 	cb.WriteString("  esac\n  case \"$cmdpath\" in\n")
 	cb.WriteString("    " + quoted("db ", dbs) + ") cands=\"$cands $(brctl __names db 2>/dev/null)\";;\n")
 	cb.WriteString("    " + quoted("bucket ", buckets) + ") cands=\"$cands $(brctl __names bucket 2>/dev/null)\";;\n")
+	cb.WriteString("    'site rebuild'|'site builds') cands=\"$cands $(brctl __names bucket 2>/dev/null)\";;\n")
 	cb.WriteString("    'completion') cands='bash zsh fish';;\n  esac\n")
 	candidates := cb.String()
 	var b strings.Builder
@@ -156,6 +157,9 @@ func (a *app) completion(args []string) error {
 		}
 		for _, d := range buckets {
 			fmt.Fprintf(&b, "complete -c brctl -n \"__brctl_at %s\" -a '(brctl __names bucket 2>/dev/null)'\n", shellQuote("bucket "+d))
+		}
+		for _, d := range []string{"site rebuild", "site builds"} {
+			fmt.Fprintf(&b, "complete -c brctl -n \"__brctl_at %s\" -a '(brctl __names bucket 2>/dev/null)'\n", shellQuote(d))
 		}
 		b.WriteString("complete -c brctl -n \"__brctl_at completion\" -a 'bash zsh fish'\n")
 	default:

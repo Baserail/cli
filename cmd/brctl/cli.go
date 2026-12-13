@@ -282,7 +282,7 @@ type helpEntry struct {
 
 // aliases are the other names brctl answers to, for help and completion.
 var aliases = map[string]string{
-	"dbs": "db", "databases": "db", "buckets": "bucket", "storage": "bucket", "sandboxes": "sandbox",
+	"dbs": "db", "databases": "db", "buckets": "bucket", "storage": "bucket", "sites": "site", "sandboxes": "sandbox",
 	"whoami": "token", "ls": "list", "rm": "delete", "get": "show", "uri": "url", "previews": "preview",
 	"mark": "mark-deploy", "projects": "project", "envs": "env", "environment": "env", "environments": "env",
 	"deploys": "deploy", "deployment": "deploy", "deployments": "deploy", "put": "upload", "new": "create", "claim": "keep", "up": "create", "down": "delete",

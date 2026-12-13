@@ -250,6 +250,8 @@ func (a *app) run(args []string) error {
 		return a.db(rest[1:])
 	case "bucket", "buckets", "storage":
 		return a.bucket(rest[1:])
+	case "site", "sites":
+		return a.site(rest[1:])
 	case "sandbox", "sandboxes":
 		return a.sandbox(rest[1:])
 	case "mcp":
@@ -364,6 +366,7 @@ const usage = `brctl: Baserail from your terminal
                                         bring a deleted database back from its latest backup, as a new database (owners only)
 ` + dbDumpsUsage + `
 ` + bucketUsage + bucketFilesUsage + `
+` + siteUsage + `
 ` + sandboxUsage + `
 ` + mcpUsage + `
   brctl completion bash|zsh|fish        print a shell completion script (see brctl completion --help)
