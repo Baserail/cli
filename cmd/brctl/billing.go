@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Billing: balance and spending, top-ups by bank transfer, and the
+// Billing: balance and spending, top-ups paid online (Bachs), and the
 // automatic top-up / spending-alert settings. Money amounts on the API
 // are in minor units (kobo for naira); topup create takes major units.
 
@@ -180,8 +180,8 @@ func (a *app) topupCmd(args []string) error {
 		if a.json {
 			return a.printJSON(t)
 		}
-		fmt.Fprintf(a.out, "Top-up %s requested: %d minor units of %s, status %s\n", t.Reference, t.TotalMinor, t.Currency, t.Status)
-		fmt.Fprintln(a.out, "The pro-forma invoice with the bank details is in the console under Billing (and emailed to the owners).")
+		fmt.Fprintf(a.out, "Top-up %s created: %d minor units of %s, status %s\n", t.Reference, t.TotalMinor, t.Currency, t.Status)
+		fmt.Fprintf(a.out, "Pay it online: brctl topup pay %s (or from Billing in the console).\n", t.Reference)
 		return nil
 	case "show", "get", "cancel", "pay", "check":
 		if len(args) == 0 || strings.HasPrefix(args[0], "-") {
