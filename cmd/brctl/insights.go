@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Query insights, waits, regressions and plans, plus maintenance windows.
@@ -255,6 +256,33 @@ func (a *app) dbMaintenance(d database, id string, rest []string) error {
 	return a.getPrint(id + "/maintenance")
 }
 
+// maintenanceWindow is the API's answer. Day and hour are in the
+// region's time zone (timeZone), never UTC.
+type maintenanceWindow struct {
+	Day             string `json:"day"`
+	Hour            int    `json:"hour"`
+	TimeZone        string `json:"timeZone"`
+	DurationMinutes int    `json:"durationMinutes,omitempty"`
+	Custom          bool   `json:"custom"`
+	NextStart       string `json:"nextStart,omitempty"`
+}
+
+// describe reads like "monday at 02:00 (Africa/Lagos time); next one
+// opens 2026-12-14 01:00 UTC".
+func (w maintenanceWindow) describe() string {
+	tz := w.TimeZone
+	if tz == "" {
+		tz = "the region's"
+	}
+	s := fmt.Sprintf("%s at %02d:00 (%s time)", w.Day, w.Hour, tz)
+	if w.NextStart != "" {
+		if t, err := time.Parse(time.RFC3339, w.NextStart); err == nil {
+			s += "; next one opens " + t.UTC().Format("2006-01-02 15:04") + " UTC"
+		}
+	}
+	return s
+}
+
 var weekdays = []string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
 
 func (a *app) dbMaintenanceWindow(d database, id string, rest []string) error {
@@ -268,7 +296,7 @@ func (a *app) dbMaintenanceWindow(d database, id string, rest []string) error {
 	case "set", "off":
 		fs := newFlags("db maintenance-window set")
 		day := fs.String("day", "", "weekday: "+strings.Join(weekdays, ", "))
-		hour := fs.Int("hour", 0, "hour of day (UTC), 0-23")
+		hour := fs.Int("hour", 0, "hour of day in the database's region time zone (Africa/Lagos for Nigeria), 0-23")
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
@@ -289,7 +317,7 @@ func (a *app) dbMaintenanceWindow(d database, id string, rest []string) error {
 		if err := a.confirm(rest, "Change "+d.Name+"'s maintenance window?", ""); err != nil {
 			return err
 		}
-		var out any
+		var out maintenanceWindow
 		if err := a.c.do("PUT", id+"/maintenance-window", body, &out); err != nil {
 			return err
 		}
@@ -297,9 +325,9 @@ func (a *app) dbMaintenanceWindow(d database, id string, rest []string) error {
 			return a.printJSON(out)
 		}
 		if action == "off" {
-			return a.done(out, "Maintenance window cleared for %s", d.Name)
+			return a.done(out, "Maintenance window back to the region's default for %s: %s", d.Name, out.describe())
 		}
-		return a.done(out, "Maintenance window set for %s: %s at %02d:00 UTC", d.Name, *day, *hour)
+		return a.done(out, "Maintenance window set for %s: %s", d.Name, out.describe())
 	}
 	return usageErr("usage: brctl db maintenance-window NAME [show|set --day DAY [--hour H]|off]")
 }
