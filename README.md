@@ -75,7 +75,8 @@ environment for one command, without changing what `use` saved.
   logs, builds and build logs; their own variables; links to databases
   and buckets; custom domains (`deploy domain-add` prints the CNAME and
   TXT records); `--internal` for a deployment only its project can reach,
-  at its private name
+  at its private name; autoscaling between a minimum and a maximum
+  number of copies (`deploy autoscale`, `deploy scale-events`)
 - **Logs and traces** — `brctl logs` reads databases, deployments and
   builds in one list; `brctl traces` and `brctl trace ID` show what your
   apps send by OTLP; `brctl domains` lists every custom domain in the team
@@ -151,6 +152,8 @@ schema changes are always tried on a copy first via `proposeChange`).
 | A custom domain stays `pending` | Check the CNAME and TXT records `brctl deploy domains NAME` lists, at your DNS provider. Then `brctl deploy domain-check NAME DOMAIN`. DNS changes can take up to an hour to show. |
 | An uptime monitor shows down with status 401 or 403 | The address needs a sign-in, but the server is answering. `brctl uptime update NAME --accept responding` counts any answer below 500 as up. |
 | `brctl deploy build` fails on a private repository | Connect GitHub in the console, on the team's page (GitHub), for the account that owns the repository. Then run the build again. |
+| An autoscaled deployment stays at its minimum while busy | `brctl deploy show NAME` says if it's held. If the project reached its monthly spending cap, raise the cap in the project's Settings. If Baserail's servers are nearly full, more room is on its way. Otherwise lower the target, e.g. `--cpu 60`. |
+| `brctl deploy autoscale` says max can be at most N copies | An autoscaled app can ask for at most 4 GiB of memory in all. Pick a smaller size per copy (`brctl deploy update NAME --size small`) for more copies. |
 | `brctl logs` says some sources didn't answer | The logs for that region are catching up. Try again in a minute, or narrow it with `--source NAME`. |
 
 ## Build from source

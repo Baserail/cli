@@ -320,3 +320,69 @@ func TestLogsTracesAndCurrencies(t *testing.T) {
 		t.Fatalf("currencies:\n%s", out.String())
 	}
 }
+
+func TestDeployAutoscale(t *testing.T) {
+	mux := projectMux()
+	var body map[string]any
+	mux.HandleFunc("PUT "+pb+"/deployments/d1/autoscaling", func(w http.ResponseWriter, r *http.Request) {
+		body = nil
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		as := map[string]any{"enabled": false, "targetCpuPercent": 70, "maxAllowed": 10}
+		if body["enabled"] == true {
+			as = map[string]any{"enabled": true, "min": body["min"], "max": body["max"], "targetCpuPercent": 60, "running": 2, "maxAllowed": 10}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "d1", "name": "api", "slug": "api", "replicas": 1, "autoscaling": as})
+	})
+	mux.HandleFunc("GET "+pb+"/deployments/d1/scale-events", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"events": []map[string]any{
+			{"from": 2, "to": 4, "reason": "Busier: CPU at 92% of what each copy asks for (aim 60%)", "createdAt": "2026-12-13T10:00:00Z"},
+		}})
+	})
+	a, out := apiAppForTest(t, mux)
+	if err := a.deployCmd([]string{"autoscale", "api", "--min", "2", "--max", "6", "--cpu", "60%"}); err != nil {
+		t.Fatal(err)
+	}
+	if body["enabled"] != true || body["min"] != float64(2) || body["max"] != float64(6) || body["targetCpuPercent"] != float64(60) {
+		t.Fatalf("autoscale body: %v", body)
+	}
+	if _, set := body["targetMemoryPercent"]; set {
+		t.Fatalf("memory sent without --memory: %v", body)
+	}
+	if !strings.Contains(out.String(), "now runs 2 to 6 copies") {
+		t.Fatalf("autoscale output:\n%s", out.String())
+	}
+
+	if err := a.deployCmd([]string{"autoscale", "api"}); err == nil {
+		t.Fatal("autoscale without a range or --off must be a usage error")
+	}
+
+	out.Reset()
+	if err := a.deployCmd([]string{"autoscale", "api", "--off"}); err != nil {
+		t.Fatal(err)
+	}
+	if body["enabled"] != false || len(body) != 1 {
+		t.Fatalf("off body: %v", body)
+	}
+	if !strings.Contains(out.String(), "Autoscaling off for api: it runs 1 copy") {
+		t.Fatalf("off output:\n%s", out.String())
+	}
+
+	out.Reset()
+	if err := a.deployCmd([]string{"scale-events", "api"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "2 -> 4") || !strings.Contains(out.String(), "Busier: CPU at 92%") {
+		t.Fatalf("scale-events output:\n%s", out.String())
+	}
+}
+
+func TestDeploymentCopiesColumn(t *testing.T) {
+	d := deployment{ReadyReplicas: 3, Replicas: 1}
+	if got := d.copies(); got != "3/1" {
+		t.Errorf("fixed: %q", got)
+	}
+	d.Autoscaling = autoscaling{Enabled: true, Min: 2, Max: 6, Running: 4}
+	if got := d.copies(); got != "3/4 (2-6)" {
+		t.Errorf("autoscaled: %q", got)
+	}
+}

@@ -20,6 +20,12 @@ const deployUsage = `  brctl deploy list                     the project's deplo
                                         build a GitHub repository and run it (makes the deployment the first time)
   brctl deploy show NAME                status, address, private name and variables
   brctl deploy update NAME [--image IMAGE] [--port N] [--size S] [--replicas N] [--internal|--public] [--health-path P]   change it and roll it out
+  brctl deploy autoscale NAME --min N --max N [--cpu 70] [--memory 80]
+                                        run between min and max copies by load: more when they're busy (CPU, and memory
+                                        if set, above that % of what each copy asks for), fewer after 5 quiet minutes.
+                                        Each copy costs the same as any copy, so the most it can cost is max copies
+  brctl deploy autoscale NAME --off     back to its fixed number of copies (--replicas)
+  brctl deploy scale-events NAME        recent changes in its number of copies, and why
   brctl deploy restart NAME             replace its copies one at a time, changing nothing
   brctl deploy rollback NAME [--build ID]   run an earlier successful build again (default: the one before the current image)
   brctl deploy logs NAME [--tail 200]   recent log lines from each of its copies
@@ -48,6 +54,7 @@ type deployment struct {
 	Port          int         `json:"port"`
 	Replicas      int         `json:"replicas"`
 	ReadyReplicas int         `json:"readyReplicas"`
+	Autoscaling   autoscaling `json:"autoscaling"`
 	Status        string      `json:"status"`
 	LastError     string      `json:"lastError"`
 	URL           string      `json:"url"`
@@ -58,6 +65,43 @@ type deployment struct {
 	HealthPath    string      `json:"healthPath"`
 	EffectiveEnv  []envVarOut `json:"effectiveEnv"`
 	UpdatedAt     string      `json:"updatedAt"`
+}
+
+// autoscaling is a deployment's autoscaling (setDeploymentAutoscaling).
+type autoscaling struct {
+	Enabled             bool   `json:"enabled"`
+	Min                 int    `json:"min"`
+	Max                 int    `json:"max"`
+	TargetCPUPercent    int    `json:"targetCpuPercent"`
+	TargetMemoryPercent *int   `json:"targetMemoryPercent"`
+	Running             int    `json:"running"`
+	Held                string `json:"held"`
+	MaxAllowed          int    `json:"maxAllowed"`
+}
+
+// copies is a deployment's copies for a table: ready of wanted, and the
+// range when it autoscales ("3/3 (2-6)").
+func (d deployment) copies() string {
+	if !d.Autoscaling.Enabled {
+		return fmt.Sprintf("%d/%d", d.ReadyReplicas, d.Replicas)
+	}
+	want := max(d.Autoscaling.Running, d.Autoscaling.Min)
+	return fmt.Sprintf("%d/%d (%d-%d)", d.ReadyReplicas, want, d.Autoscaling.Min, d.Autoscaling.Max)
+}
+
+// copiesWord is "1 copy" or "N copies".
+func copiesWord(n int) string {
+	if n == 1 {
+		return "1 copy"
+	}
+	return fmt.Sprintf("%d copies", n)
+}
+
+type scaleEvent struct {
+	From      int    `json:"from"`
+	To        int    `json:"to"`
+	Reason    string `json:"reason"`
+	CreatedAt string `json:"createdAt"`
 }
 
 type build struct {
@@ -139,7 +183,7 @@ func (a *app) printDeployments(p project, envs []environment, deps []deployment)
 		if d.EnvironmentID != nil {
 			env = envName[*d.EnvironmentID]
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d/%d\t%s\n", d.Slug, env, d.Type, d.Status, d.ReadyReplicas, d.Replicas, a.address(p, envs, d))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", d.Slug, env, d.Type, d.Status, d.copies(), a.address(p, envs, d))
 	}
 	return w.Flush()
 }
@@ -246,8 +290,9 @@ func (a *app) deployCmd(args []string) error {
 	vals, bools, pos, err := splitFlags(args,
 		map[string]bool{"image": true, "port": true, "type": true, "size": true, "replicas": true, "health-path": true, "dockerfile": true,
 			"cpu-request": true, "memory-request": true, "cpu-limit": true, "memory-limit": true,
-			"repo": true, "ref": true, "build": true, "tail": true, "database": true, "bucket": true, "prefix": true},
-		map[string]bool{"internal": true, "public": true, "wait": true, "read-only": true, "secret": true, "yes": true})
+			"repo": true, "ref": true, "build": true, "tail": true, "database": true, "bucket": true, "prefix": true,
+			"min": true, "max": true, "cpu": true, "memory": true},
+		map[string]bool{"internal": true, "public": true, "wait": true, "read-only": true, "secret": true, "yes": true, "off": true})
 	if err != nil {
 		return err
 	}
@@ -382,6 +427,16 @@ func (a *app) deployCmd(args []string) error {
 		if d.RepoURL != "" {
 			fmt.Fprintf(a.out, "  built from: %s %s\n", d.RepoURL, d.RepoRef)
 		}
+		if as := d.Autoscaling; as.Enabled {
+			fmt.Fprintf(a.out, "  autoscaling: %d to %d copies, %d wanted now; aim CPU %d%%", as.Min, as.Max, as.Running, as.TargetCPUPercent)
+			if as.TargetMemoryPercent != nil {
+				fmt.Fprintf(a.out, ", memory %d%%", *as.TargetMemoryPercent)
+			}
+			fmt.Fprintln(a.out)
+			if as.Held != "" {
+				fmt.Fprintf(a.out, "  %s\n", as.Held)
+			}
+		}
 		if d.InternalOnly {
 			fmt.Fprintln(a.out, "  public address: none (internal-only)")
 		} else if d.URL != "" {
@@ -435,6 +490,70 @@ func (a *app) deployCmd(args []string) error {
 			return err
 		}
 		return a.deployed(p, out, "Updated")
+	case "autoscale":
+		if err := needName("autoscale NAME --min N --max N [--cpu 70] [--memory 80], or --off"); err != nil {
+			return err
+		}
+		d, err := a.findDeployment(p, name)
+		if err != nil {
+			return err
+		}
+		body := map[string]any{"enabled": !bools["off"]}
+		if !bools["off"] {
+			if vals["min"] == "" || vals["max"] == "" {
+				return usageErr("say the range: brctl deploy autoscale %s --min 1 --max 4 (or --off)", name)
+			}
+			for flag, key := range map[string]string{"min": "min", "max": "max", "cpu": "targetCpuPercent", "memory": "targetMemoryPercent"} {
+				v := vals[flag]
+				if v == "" {
+					continue
+				}
+				n, err := strconv.Atoi(strings.TrimSuffix(v, "%"))
+				if err != nil || n < 0 {
+					return usageErr("--%s needs a whole number, not %q", flag, v)
+				}
+				body[key] = n
+			}
+		}
+		var out deployment
+		if err := a.c.do("PUT", pb+"/deployments/"+d.ID+"/autoscaling", body, &out); err != nil {
+			return err
+		}
+		if !out.Autoscaling.Enabled {
+			return a.done(out, "Autoscaling off for %s: it runs %s", d.Name, copiesWord(out.Replicas))
+		}
+		as := out.Autoscaling
+		return a.done(out, "%s now runs %d to %d copies: more when CPU passes %d%% of what each copy asks for, fewer after 5 quiet minutes. Each copy is charged like any copy, so it costs at most %d copies' worth", d.Name, as.Min, as.Max, as.TargetCPUPercent, as.Max)
+	case "scale-events":
+		if err := needName("scale-events NAME"); err != nil {
+			return err
+		}
+		d, err := a.findDeployment(p, name)
+		if err != nil {
+			return err
+		}
+		var out struct {
+			Events []scaleEvent `json:"events"`
+		}
+		if err := a.c.do("GET", pb+"/deployments/"+d.ID+"/scale-events", nil, &out); err != nil {
+			return err
+		}
+		if a.json {
+			return a.printJSON(out.Events)
+		}
+		if len(out.Events) == 0 {
+			if !d.Autoscaling.Enabled {
+				fmt.Fprintf(a.out, "%s doesn't autoscale. Turn it on: brctl deploy autoscale %s --min 1 --max 4\n", d.Name, name)
+			} else {
+				fmt.Fprintf(a.out, "No changes in %s's copies in the last 30 days.\n", d.Name)
+			}
+			return nil
+		}
+		w := a.table("WHEN", "COPIES", "WHY")
+		for _, e := range out.Events {
+			fmt.Fprintf(w, "%s\t%d -> %d\t%s\n", e.CreatedAt, e.From, e.To, e.Reason)
+		}
+		return w.Flush()
 	case "restart":
 		if err := needName("restart NAME"); err != nil {
 			return err
