@@ -351,6 +351,7 @@ const usage = `brctl: Baserail from your terminal
   brctl db insights-query-plans NAME QUERY-ID [--range 24h]
   brctl db maintenance NAME             upcoming maintenance on the database
   brctl db maintenance-window NAME [show|set --day DAY [--hour H]|off]
+                                       the hour is in the region's time zone (Africa/Lagos), not UTC
   brctl db schema-stats NAME --table TABLE   column statistics for one table
   brctl db drains NAME                  log drains (https, datadog, betterstack, syslog, bucket)
   brctl db drain-create NAME --kind KIND [--url URL|--bucket NAME] [--api-key-env VAR] [--problems]

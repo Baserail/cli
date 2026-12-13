@@ -128,7 +128,7 @@ func TestInsightsMaintenanceAndStats(t *testing.T) {
 	var windowBody map[string]any
 	mux.HandleFunc("PUT /api/v1/databases/src1/maintenance-window", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&windowBody)
-		_ = json.NewEncoder(w).Encode(map[string]any{"day": "monday", "hour": 2, "custom": true})
+		_ = json.NewEncoder(w).Encode(map[string]any{"day": "monday", "hour": 2, "timeZone": "Africa/Lagos", "durationMinutes": 60, "custom": true, "nextStart": "2026-12-14T02:00:00+01:00"})
 	})
 	mux.HandleFunc("GET /api/v1/databases/src1/schema/stats", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("table") != "orders" {
@@ -155,7 +155,7 @@ func TestInsightsMaintenanceAndStats(t *testing.T) {
 	if windowBody["day"] != "monday" || windowBody["hour"] != float64(2) {
 		t.Fatalf("window body: %v", windowBody)
 	}
-	if !strings.Contains(out.String(), "Maintenance window set for shop: monday at 02:00 UTC") {
+	if !strings.Contains(out.String(), "Maintenance window set for shop: monday at 02:00 (Africa/Lagos time); next one opens 2026-12-14 01:00 UTC") {
 		t.Fatalf("window:\n%s", out.String())
 	}
 
